@@ -1,15 +1,16 @@
 import os
+import logging
 
 from rag import ask
 from llm import NO_ANSWER
-from openai import AsyncOpenAI
-from fastapi import FastAPI, Request
 from dotenv import load_dotenv
 from build_index import INDEX_PATH
 from vector_store import load_index
 from pydantic import BaseModel, Field
 from contextlib import asynccontextmanager
 from embeddings import SiliconFlowEmbedding
+from fastapi import FastAPI, Request, HTTPException
+from openai import AsyncOpenAI, APIError, AuthenticationError, RateLimitError, APIConnectionError
 
 load_dotenv()
 client = AsyncOpenAI(
@@ -45,7 +46,21 @@ class AskResponse(BaseModel):
 async def handle_ask(q: Question, request: Request):
     index = request.app.state.index
     emb = request.app.state.emb
-    reply, results = await ask(q.question, index, emb)
+    try:
+        reply, results = await ask(q.question, index, emb)
+    except AuthenticationError:
+        logging.exception("大模型密钥认证失败")
+        raise HTTPException(status_code=502, detail="API密钥错误，请检查配置")
+    except RateLimitError:
+        logging.exception("大模型接口限流")
+        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后重试")
+    except APIConnectionError:
+        logging.exception("无法连接到大模型上游服务")
+        raise HTTPException(status_code=502, detail="连接大模型服务失败")
+    except APIError:
+        logging.exception("大模型服务返回异常")
+        raise HTTPException(status_code=502, detail="大模型服务调用异常")
+
     for item in results:
         item["cosine"] = float(item["cosine"])
     if NO_ANSWER not in reply:
