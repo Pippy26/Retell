@@ -1,3 +1,4 @@
+import asyncio
 from eval_set import EVAL_SET, HELD_OUT_SET
 from vector_store import load_index
 from embeddings import SiliconFlowEmbedding
@@ -32,19 +33,19 @@ def judge(question: dict, answer: str) -> bool:
         raise ValueError(f"{question['question']}这条问题的type类型写错了,错误信息:{question['type']}")
 
 
-def get_answer(question: str) -> str:
-    reply, result = ask(question, index, emb)
+async def get_answer(question: str) -> str:
+    reply, result = await ask(question, index, emb)
 
     return reply
 
 
-def run_eval(eval_set: list[dict]):
+async def run_eval(eval_set: list[dict]):
     fail_dict = {}
     pass_dict = {}
     total_right_number = 0
     for index in range(len(eval_set)):
-        answer = get_answer(eval_set[index]['question'])
         try:
+            answer = await get_answer(eval_set[index]['question'])
             if judge(eval_set[index], answer):
                 print(f"[通过] {eval_set[index]['question']}")
                 if eval_set[index]["category"] not in pass_dict:
@@ -70,4 +71,4 @@ def run_eval(eval_set: list[dict]):
     print(f"通过{total_right_number}/{len(eval_set)}")
 
 if __name__ == "__main__":
-    run_eval(EVAL_SET)
+    asyncio.run(run_eval(EVAL_SET))
