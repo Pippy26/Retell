@@ -52,8 +52,8 @@ async def handle_ask(q: Question, request: Request):
         logging.exception("大模型密钥认证失败")
         raise HTTPException(status_code=502, detail="API密钥错误，请检查配置")
     except RateLimitError:
-        logging.exception("大模型接口限流")
-        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后重试")
+        logging.exception("服务器大模型接口限流/配额耗尽")
+        raise HTTPException(status_code=503, detail="服务暂时繁忙，请稍后重试")
     except APIConnectionError:
         logging.exception("无法连接到大模型上游服务")
         raise HTTPException(status_code=502, detail="连接大模型服务失败")
