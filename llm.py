@@ -1,11 +1,11 @@
-from openai import OpenAI
+from openai import AsyncOpenAI
 from dotenv import load_dotenv
 import os
 
 NO_ANSWER = "资料里没有相关内容"
 
 load_dotenv()
-client = OpenAI(
+client = AsyncOpenAI(
     api_key=os.getenv("DEEPSEEK_API_KEY"),
     base_url="https://api.deepseek.com",
 )
@@ -13,11 +13,11 @@ SYSTEM_PROMPT = {"role": "system",
                  "content": "你是笔记问答机器人。请用纯文本回答。不要使用任何 Markdown 格式，包括加粗（两个星号）、标题、列表符号和代码块。"}
 
 
-def chat(question: str) -> str:
+async def chat(question: str) -> str:
     user_message = {"role": "user", "content": question}
 
     try:
-        response = client.chat.completions.create(
+        response = await client.chat.completions.create(
             model="deepseek-flash",
             messages=[SYSTEM_PROMPT] + [user_message],
         )
@@ -29,7 +29,7 @@ def chat(question: str) -> str:
     return reply
 
 
-def answer(question: str, chunks: list[str]) -> str:
+async def answer(question: str, chunks: list[str]) -> str:
     parts = []
     for i, chunk in enumerate(chunks, 1):
         parts.append(f"【资料{i}】\n{chunk}")
@@ -41,4 +41,4 @@ def answer(question: str, chunks: list[str]) -> str:
 {context}
 
 问题：{question}"""
-    return chat(prompt)
+    return await chat(prompt)
