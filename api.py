@@ -73,7 +73,7 @@ async def handle_ask(q: Question, request: Request):
         raise HTTPException(status_code=502, detail="大模型服务调用异常")
 
     for item in results:
-        item["cosine"] = float(item["cosine"])
+        item["cosine"] = float(round(item["cosine"], 3))
     if NO_ANSWER not in reply:
         return {"answer": reply, "sources": results}
     return {"answer": reply, "sources": []}
