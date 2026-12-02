@@ -6,10 +6,11 @@ from llm import NO_ANSWER
 from dotenv import load_dotenv
 from build_index import INDEX_PATH
 from vector_store import load_index
-from pydantic import BaseModel, Field
 from contextlib import asynccontextmanager
 from embeddings import SiliconFlowEmbedding
+from pydantic_core import PydanticCustomError
 from fastapi import FastAPI, Request, HTTPException
+from pydantic import BaseModel, Field, field_validator
 from openai import AsyncOpenAI, APIError, AuthenticationError, RateLimitError, APIConnectionError
 
 load_dotenv()
@@ -32,6 +33,16 @@ app = FastAPI(lifespan=lifespan)
 
 class Question(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
+
+    @field_validator("question")
+    @classmethod
+    def not_blank(cls, v: str):
+        if v.strip() == "":
+            raise PydanticCustomError(
+                "blank_string",
+                "question不能仅为空白字符"
+            )
+        return v.strip()
 
 class SourceItem(BaseModel):
     chunk: str
