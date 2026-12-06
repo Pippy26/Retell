@@ -23,8 +23,10 @@ async def lifespan(app: FastAPI):
 # 把lifespan绑定给FastAPI应用
 app = FastAPI(lifespan=lifespan)
 
+MAX_QUESTION_LENGTH = 500
+
 class Question(BaseModel):
-    question: str = Field(..., min_length=1, max_length=500)
+    question: str = Field(..., min_length=1, max_length=MAX_QUESTION_LENGTH)
 
     @field_validator("question")
     @classmethod
