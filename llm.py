@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 import os
 
 NO_ANSWER = "资料里没有相关内容"
+LLM_MODEL = "deepseek-flash"
 
 load_dotenv()
 client = AsyncOpenAI(
@@ -18,7 +19,7 @@ async def chat(question: str) -> str:
 
     try:
         response = await client.chat.completions.create(
-            model="deepseek-flash",
+            model=LLM_MODEL,
             messages=[SYSTEM_PROMPT] + [user_message],
         )
 
