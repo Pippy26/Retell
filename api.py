@@ -7,9 +7,11 @@ from vector_store import load_index
 from contextlib import asynccontextmanager
 from embeddings import SiliconFlowEmbedding
 from pydantic_core import PydanticCustomError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Request, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from openai import APIError, AuthenticationError, RateLimitError, APIConnectionError
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -23,8 +25,14 @@ async def lifespan(app: FastAPI):
 # 把lifespan绑定给FastAPI应用
 app = FastAPI(lifespan=lifespan)
 
-MAX_QUESTION_LENGTH = 500
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["POST", "GET"],
+    allow_headers=["Content-Type"]
+)
 
+MAX_QUESTION_LENGTH = 500
 class Question(BaseModel):
     question: str = Field(..., min_length=1, max_length=MAX_QUESTION_LENGTH)
 
