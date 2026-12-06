@@ -1,9 +1,7 @@
-import os
 import logging
 
 from rag import ask
 from llm import NO_ANSWER
-from dotenv import load_dotenv
 from build_index import INDEX_PATH
 from vector_store import load_index
 from contextlib import asynccontextmanager
@@ -11,13 +9,7 @@ from embeddings import SiliconFlowEmbedding
 from pydantic_core import PydanticCustomError
 from fastapi import FastAPI, Request, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from openai import AsyncOpenAI, APIError, AuthenticationError, RateLimitError, APIConnectionError
-
-load_dotenv()
-client = AsyncOpenAI(
-    api_key=os.getenv("DEEPSEEK_API_KEY"),
-    base_url="https://api.deepseek.com",
-)
+from openai import APIError, AuthenticationError, RateLimitError, APIConnectionError
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
