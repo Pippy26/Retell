@@ -7,7 +7,7 @@ NO_ANSWER = "资料里没有相关内容"
 load_dotenv()
 client = AsyncOpenAI(
     api_key=os.getenv("DEEPSEEK_API_KEY"),
-    base_url="https://api.deepseek.com",
+    base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
 )
 SYSTEM_PROMPT = {"role": "system",
                  "content": "你是笔记问答机器人。请用纯文本回答。不要使用任何 Markdown 格式，包括加粗（两个星号）、标题、列表符号和代码块。"}
