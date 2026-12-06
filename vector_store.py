@@ -26,7 +26,7 @@ def cosine(a, b):
     return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
 
 
-def search(query_vec, index, k=3):
+def search(query_vec, index, k):
     score_chunks = []
 
     for chunk, vec in zip(index["chunks"], index["vectors"]):
