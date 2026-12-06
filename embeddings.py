@@ -19,7 +19,7 @@ class SiliconFlowEmbedding(BaseEmbeddings):
         if self.is_api:
             self.client = AsyncOpenAI(
                 api_key=os.getenv("SILICONFLOW_API_KEY"),
-                base_url="https://api.siliconflow.cn/v1",
+                base_url=os.getenv("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1"),
             )
 
     async def get_embedding(self, text: str, model: str = "BAAI/bge-m3"):
