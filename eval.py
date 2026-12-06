@@ -1,9 +1,12 @@
+import os
 import httpx
 import asyncio
+from dotenv import load_dotenv
 
 from collections import Counter
 from eval_set import EVAL_SET, HELD_OUT_SET
 
+load_dotenv()
 
 def contains_all(test_string: str, key_word_list: list[str]) -> bool:
     if key_word_list:
@@ -46,7 +49,7 @@ def validate_response(resp_data: dict) -> bool:
 
 
 async def get_answer(question: str) -> str:
-    url = "http://127.0.0.1:8000/ask"
+    url = os.getenv("EVAL_API_URL", "http://127.0.0.1:8000/ask")
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.post(url, json={"question": question})
         resp.raise_for_status()
