@@ -1,4 +1,4 @@
-def load_chunks(path: str, max_len: int = 500, overlap : int=0) -> list[str]:
+def load_chunks(path: str, max_len, overlap) -> list[str]:
     text = read_markdown(path)
     result = split_blocks(text)
     chunks = merge_blocks(result, max_len, overlap)
@@ -51,7 +51,7 @@ def split_blocks(text: str) -> list[str]:
     return result
 
 
-def merge_blocks(blocks, max_len=500, overlap: int = 0) -> list[str]:
+def merge_blocks(blocks, max_len, overlap) -> list[str]:
     chunks = []
     current = []
     for para in blocks:
@@ -81,7 +81,7 @@ def merge_blocks(blocks, max_len=500, overlap: int = 0) -> list[str]:
     return chunks
 
 
-def split_long(chunk: str, max_len: int = 500) -> list[str]:
+def split_long(chunk: str, max_len) -> list[str]:
     result = []
     current = ""
     for line in chunk.splitlines():
