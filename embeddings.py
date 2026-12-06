@@ -1,4 +1,5 @@
 from dotenv import load_dotenv
+from vector_store import MODEL
 from openai import AsyncOpenAI
 import os
 load_dotenv()
@@ -22,7 +23,7 @@ class SiliconFlowEmbedding(BaseEmbeddings):
                 base_url=os.getenv("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1"),
             )
 
-    async def get_embedding(self, text: str, model: str = "BAAI/bge-m3"):
+    async def get_embedding(self, text: str, model: str = MODEL):
         if self.is_api:
             resp = await self.client.embeddings.create(input=[text], model=model)
             return resp.data[0].embedding
