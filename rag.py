@@ -25,7 +25,9 @@ async def ask_stream(question: str, index, emb, k: int = TOP_K):
         yield {"type": "chunk", "content": piece}
 
     reply = "".join(parts)
-    if NO_ANSWER not in reply:
+    refused = NO_ANSWER in reply
+
+    if not refused:
         yield {"type": "sources", "sources": [{"chunk": item["chunk"], "cosine": round(item["cosine"], 3)} for item in results]}
 
-    yield {"type": "done"}
+    yield {"type": "done", "refused": refused}
