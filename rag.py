@@ -1,5 +1,5 @@
 from vector_store import search
-from llm import answer
+from llm import answer, answer_stream
 
 TOP_K = 6
 
@@ -15,3 +15,13 @@ async def ask(question: str, index, emb, k: int = TOP_K):
     reply = await answer(question, chunks)
 
     return reply, results
+
+async def ask_stream(question: str, index, emb, k: int = TOP_K):
+    chunks, results = await retrieve(question, index, emb, k=k)
+
+    yield {"type": "sources", "sources": [{"chunk": item["chunk"], "cosine": round(item["cosine"], 3)} for item in results]}
+
+    async for piece in answer_stream(question, chunks):
+        yield {"type": "chunk", "content": piece}
+
+    yield {"type": "done"}
