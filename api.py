@@ -1,12 +1,14 @@
+import json
 import logging
 
-from rag import ask
+from rag import ask, ask_stream
 from llm import NO_ANSWER
 from build_index import INDEX_PATH
 from vector_store import load_index
 from contextlib import asynccontextmanager
 from embeddings import SiliconFlowEmbedding
 from pydantic_core import PydanticCustomError
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Request, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -80,6 +82,16 @@ async def handle_ask(q: Question, request: Request):
         return {"answer": reply, "sources": results}
     return {"answer": reply, "sources": []}
 
+@app.post("/ask/stream")
+async def handle_ask_stream(q: Question, request: Request):
+    index = request.app.state.index
+    emb = request.app.state.emb
+
+    async def event_stream():
+        async for event in ask_stream(q.question, index, emb):
+            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 @app.get("/health")
 async def health():
