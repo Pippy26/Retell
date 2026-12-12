@@ -1,7 +1,7 @@
 import json
 import logging
 
-from rag import ask, ask_stream
+from rag import ask, ask_stream, retrieve
 from llm import NO_ANSWER
 from build_index import INDEX_PATH
 from vector_store import load_index
@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from openai import APIError, AuthenticationError, RateLimitError, APIConnectionError
 
+logging.basicConfig(level=logging.INFO)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -56,6 +57,20 @@ class AskResponse(BaseModel):
     answer: str
     sources: list[SourceItem]
 
+def _raise_for_upstream_error(e: Exception):
+    if isinstance(e, AuthenticationError):
+        logging.exception("大模型密钥认证失败")
+        raise HTTPException(status_code=502, detail="API密钥错误，请检查配置")
+    if isinstance(e, RateLimitError):
+        logging.exception("服务器大模型接口限流/配额耗尽")
+        raise HTTPException(status_code=503, detail="服务暂时繁忙，请稍后重试")
+    if isinstance(e, APIConnectionError):
+        logging.exception("无法连接到大模型上游服务")
+        raise HTTPException(status_code=502, detail="连接大模型服务失败")
+    if isinstance(e, APIError):
+        logging.exception("大模型服务返回异常")
+        raise HTTPException(status_code=502, detail="大模型服务调用异常")
+    raise e
 
 @app.post("/ask", response_model=AskResponse)
 async def handle_ask(q: Question, request: Request):
@@ -63,18 +78,8 @@ async def handle_ask(q: Question, request: Request):
     emb = request.app.state.emb
     try:
         reply, results = await ask(q.question, index, emb)
-    except AuthenticationError:
-        logging.exception("大模型密钥认证失败")
-        raise HTTPException(status_code=502, detail="API密钥错误，请检查配置")
-    except RateLimitError:
-        logging.exception("服务器大模型接口限流/配额耗尽")
-        raise HTTPException(status_code=503, detail="服务暂时繁忙，请稍后重试")
-    except APIConnectionError:
-        logging.exception("无法连接到大模型上游服务")
-        raise HTTPException(status_code=502, detail="连接大模型服务失败")
-    except APIError:
-        logging.exception("大模型服务返回异常")
-        raise HTTPException(status_code=502, detail="大模型服务调用异常")
+    except (AuthenticationError, RateLimitError, APIConnectionError, APIError) as e:
+        _raise_for_upstream_error(e)
 
     for item in results:
         item["cosine"] = float(round(item["cosine"], 3))
@@ -87,9 +92,19 @@ async def handle_ask_stream(q: Question, request: Request):
     index = request.app.state.index
     emb = request.app.state.emb
 
+    try:
+        chunks, results = await retrieve(q.question, index, emb)
+    except (AuthenticationError, RateLimitError, APIConnectionError, APIError) as e:
+        _raise_for_upstream_error(e)
+
     async def event_stream():
-        async for event in ask_stream(q.question, index, emb):
-            yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        try:
+            async for event in ask_stream(q.question, chunks, results):
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except Exception:
+            logging.exception("流式生成出错")
+            error_event = {"type": "error", "message": "生成出错，请稍后重试"}
+            yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
