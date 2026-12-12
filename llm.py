@@ -1,4 +1,5 @@
 import os
+import logging
 
 from collections.abc import AsyncGenerator
 from openai import AsyncOpenAI
@@ -6,6 +7,8 @@ from dotenv import load_dotenv
 
 NO_ANSWER = "资料里没有相关内容"
 LLM_MODEL = "deepseek-flash"
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 client = AsyncOpenAI(
@@ -31,17 +34,24 @@ def build_answer_prompt(question: str, chunks: list[str]) -> str:
 
 async def stream_chat(question: str) -> AsyncGenerator[str, None]:
     user_message = {"role": "user", "content": question}
-
     stream = await client.chat.completions.create(
         model=LLM_MODEL,
         messages=[SYSTEM_PROMPT] + [user_message],
         stream=True,
     )
-
-    async for chunk in stream:
-        piece = chunk.choices[0].delta.content
-        if piece:
-            yield piece
+    completed = False
+    try:
+        async for chunk in stream:
+            piece = chunk.choices[0].delta.content
+            if piece:
+                yield piece
+        completed = True
+    finally:
+        await stream.close()
+        if completed:
+            logger.info("stream_chat 正常结束，已关闭上游流")
+        else:
+            logger.info("stream_chat 被打断，已关闭上游流")
 
 async def chat(question: str) -> str:
     user_message = {"role": "user", "content": question}
