@@ -1,10 +1,11 @@
 import json
 import logging
 
-from rag import ask, ask_stream, retrieve
 from llm import NO_ANSWER
+from llm import LLMBusyError
 from build_index import INDEX_PATH
 from vector_store import load_index
+from rag import ask, ask_stream, retrieve
 from contextlib import asynccontextmanager
 from embeddings import SiliconFlowEmbedding
 from pydantic_core import PydanticCustomError
@@ -70,6 +71,8 @@ def _raise_for_upstream_error(e: Exception):
     if isinstance(e, APIError):
         logging.exception("大模型服务返回异常")
         raise HTTPException(status_code=502, detail="大模型服务调用异常")
+    if isinstance(e, LLMBusyError):
+        raise HTTPException(status_code=503, detail="服务繁忙，请稍后重试")
     raise e
 
 @app.post("/ask", response_model=AskResponse)
@@ -78,7 +81,7 @@ async def handle_ask(q: Question, request: Request):
     emb = request.app.state.emb
     try:
         reply, results = await ask(q.question, index, emb)
-    except (AuthenticationError, RateLimitError, APIConnectionError, APIError) as e:
+    except (AuthenticationError, RateLimitError, APIConnectionError, APIError, LLMBusyError) as e:
         _raise_for_upstream_error(e)
 
     for item in results:
@@ -101,9 +104,12 @@ async def handle_ask_stream(q: Question, request: Request):
         try:
             async for event in ask_stream(q.question, chunks, results):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except LLMBusyError:
+            error_event = {"type": "error", "message": "服务繁忙，请稍后重试", "code": "busy"}
+            yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
         except Exception:
             logging.exception("流式生成出错")
-            error_event = {"type": "error", "message": "生成出错，请稍后重试"}
+            error_event = {"type": "error", "message": "生成出错，请稍后重试", "code": "upstream_error"}
             yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
