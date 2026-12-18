@@ -39,7 +39,8 @@
 - `python-dotenv`：从 `.env` 读取 API Key
 - `FastAPI` + `uvicorn`：HTTP 接口
 - `Pydantic`：请求体校验和响应格式
-- `httpx`：评测脚本通过 HTTP 请求接口
+- `httpx`：评测脚本通过 HTTP 请求接口，`TestClient` 底层也用它
+- `pytest`：自动化测试（不需要 API Key，见"测试"一节）
 - `Streamlit`：网页界面
 
 ## 项目结构
@@ -59,6 +60,11 @@ Retell/
 ├── app.py                  # Streamlit 网页界面
 ├── eval_set.py             # 评测题：EVAL_SET（调参用）和 HELD_OUT_SET（保留集，只用来检验）
 ├── eval.py                 # 评测：通过 HTTP 请求 /ask；judge 判分、validate_response 检查响应结构、run_eval 按类别统计通过率和各类错误
+├── test_vector_store.py    # 测试：余弦相似度（含零向量）
+├── test_utils.py           # 测试：切块（代码块不拆、合并、超长拆分）
+├── test_eval.py            # 测试：judge 判分逻辑
+├── test_rag.py             # 测试：ask 的接线（假 retrieve / 假 answer）
+├── test_api.py             # 测试：接口约定（/health、/ask、参数校验、错误处理）
 ├── index_500.json          # 运行 build_index.py 后生成（默认索引）
 ├── requirements.txt
 ├── .env                    # API Key（不提交到仓库）
@@ -335,6 +341,40 @@ curl.exe -N -X POST http://127.0.0.1:8000/ask/stream -H "Content-Type: applicati
 - **并发限流在 llm 层，排队有上限。** 用 Semaphore 限制同时调用大模型最多 5 个，流式与非流式共用，名额占到整个流结束才释放（名额对应开着的上游连接，提前释放限流就形同虚设）。排队等名额最多 10 秒，超时快速失败抛 `LLMBusyError`；结构上保证没拿到名额不会误放别人的名额。无限期排队只会让过载更隐蔽。
 - **错误事件带机器码。** `error` 事件的 `code` 区分 `busy`（可稍后重试）和 `upstream_error`（不立即重试），`message` 只给人看；客户端按 `code` 判断，不匹配文字。
 
+## 测试
+
+自动化测试用 pytest，**不需要 API Key、不需要联网、不用先建索引或启动服务**：涉及大模型和向量化的地方都用假函数替身（mock）顶替，测的是自己代码的逻辑和接口约定，结果确定、跑得快。
+
+安装依赖（和运行项目同一套，`requirements.txt` 里已包含 pytest 和 httpx）：
+
+```
+python -m venv .venv
+.venv\Scripts\activate        # macOS / Linux 使用：source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+一条命令跑全部测试：
+
+```
+python -m pytest
+```
+
+预期结果：`29 passed, 1 xfailed`。那个 xfailed 是已知问题（见下），不是失败。
+
+测了什么：
+
+- `test_vector_store.py`：余弦相似度的方向、长度无关性与零向量。
+- `test_utils.py`：切块——代码块不拆、短段合并、刚好到界与超一字、单行超长硬切且拼回不丢内容。
+- `test_eval.py`：评测判分函数 judge 的逻辑（喂写死的假回答，判它打分对不对）。
+- `test_rag.py`：`ask` 的接线——用假 retrieve 和假 answer，断言资料原样传给作答、结果原样返回。
+- `test_api.py`：接口约定——`/health` 返回、`/ask` 正常返回形状、非法请求统一 422 且错误位置指向 `question` 字段、500 字通过与 501 字拒绝的边界、排队繁忙时返回 503 与约定文案。接口测试用 FastAPI 的 `TestClient` 在进程内发请求，不开端口；不运行 lifespan，所以不加载真索引，`app.state` 里放的是占位符。
+
+没测什么：真模型的回答质量（那是评测的事，见下一节）；流式接口 `/ask/stream` 的事件顺序目前靠手动 curl 验证，没有自动化测试。
+
+已知问题：`split_long` 拼接多行时判断长度漏算了换行符，块长最多可能超过上限 1 个字符。这条用 strict xfail 记账：修好之后测试会变红提醒摘掉标记，不会悄悄过时。
+
+测试和评测分工不同：pytest 跑假模型、结果二元确定、每次改代码都跑，失败说明自己代码的逻辑或约定坏了；评测跑真模型、结果是带随机性的通过率、改提示词或模型后跑，失败说明回答质量不达标。mock 有个固有代价叫假函数漂移——真函数改了签名而假函数没跟上，测试仍全绿、真代码却已接不上；评测走真接口，正好兜住这一层，所以两者缺一不可。
+
 ## 评测与实验
 
 ### 评测集
@@ -451,7 +491,8 @@ curl.exe -N -X POST http://127.0.0.1:8000/ask/stream -H "Content-Type: applicati
 - 问到机器人自身配置的问题（例如"这个机器人每次检索取回几个块"）时，提示词管不住：在保留集上，提示词没有稳定拒答，模型会把教程示例代码里的值（`k=1`）当成机器人的设置。
 - 评测用关键词判分，分不清"提到"和"声称"：回答"资料里没有明确说明……只提到以 InternLM2 为例"，结论正确，也会因为出现了禁用词被判不通过。
 - 评测里的响应结构检查（`validate_response`）还没有用故意构造的坏数据验证过，只确认了正常响应能通过，它能不能拦住坏数据还不确定。
-- 评测需要手动先启动服务，没有自动拉起服务的步骤；评测只覆盖 `/ask`，流式接口没有自动化测试。
+- 评测需要手动先启动服务，没有自动拉起服务的步骤；评测只覆盖 `/ask`。pytest 已覆盖非流式接口约定，但流式接口 `/ask/stream` 的事件顺序还没有自动化测试，靠手动 curl 验证。
+- `split_long` 拼接多行时判断长度漏算换行符，块长最多可能超过上限 1 个字符，已用 strict xfail 记账，尚未修复。
 - 接口没有鉴权；已有并发限流和排队上限，但没有按用户或 IP 的调用频率限制。503 响应也没有 `Retry-After` 响应头，调用方需要自己决定等多久。
 - 限流只对单个进程有效：部署时开多个 worker，每个 worker 各有自己的名额，总并发是两者相乘。
 - 最坏总等待仍可能较长：排队 10 秒加生成阶段读超时叠加，最坏约 75 秒。给首字设总时限（如 `asyncio.timeout`）是后续改进。
@@ -460,7 +501,7 @@ curl.exe -N -X POST http://127.0.0.1:8000/ask/stream -H "Content-Type: applicati
 
 后续计划：
 
-1. 接口层：pytest 自动化测试（包括流式接口的事件顺序）、Docker 部署。
+1. 接口层：补流式接口事件顺序的自动化测试、Docker 部署。
 2. 做技术文档助手：支持多文件、多轮追问（追问需先改写成完整问题再检索）、回答中给出原文出处。
 
 ## 资料来源与许可
